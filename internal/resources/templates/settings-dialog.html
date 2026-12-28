@@ -98,6 +98,19 @@
                         <label for="loginBanMax">{{t "settings.login_ban_max"}}</label>
                         <input type="number" id="loginBanMax" name="loginBanMax" min="1" required>
                     </div>
+                    <div class="form-group">
+                        <label for="sessionIdleHours">{{t "settings.session_idle"}}</label>
+                        <input type="number" id="sessionIdleHours" name="sessionIdleHours" min="1" max="8760" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="sessionPersistentIdleHours">{{t "settings.session_persistent_idle"}}</label>
+                        <input type="number" id="sessionPersistentIdleHours" name="sessionPersistentIdleHours" min="1" max="8760" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="sessionMaxHours">{{t "settings.session_max"}}</label>
+                        <input type="number" id="sessionMaxHours" name="sessionMaxHours" min="1" max="8760" required>
+                        <small class="form-help">{{t "settings.session_max_description"}}</small>
+                    </div>
                     <div class="form-actions">
                         <button type="submit" class="dialog-button primary">{{t "common.save"}}</button>
                         <button type="button" class="dialog-button cancel-settings">{{t "common.cancel"}}</button>

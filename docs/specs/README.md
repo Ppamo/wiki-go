@@ -13,3 +13,9 @@ El plan de tres etapas del servidor MCP está completo.
 Lo que queda pendiente está en las preguntas abiertas de cada spec: §11 de la etapa 2
 y §12 de la etapa 3 (papelera, reescritura de enlaces, confirmación de cambio de
 reglas en la API HTTP, redirecciones y enlaces relativos).
+
+## Sesiones
+
+| Spec | Estado |
+|---|---|
+| [sesiones-configurables.md](sesiones-configurables.md) | Implementada |

@@ -330,6 +330,13 @@ security:
         initial_ban_seconds: 60
         # Maximum ban duration in seconds (24 hours)
         max_ban_seconds: 86400
+    session:
+        # Hours without activity before a session expires
+        idle_hours: 24
+        # Same, for sessions started with "keep me logged in"
+        persistent_idle_hours: 720
+        # Maximum session age in hours since login, regardless of activity
+        max_hours: 2160
 users:
     - username: admin
       password: <bcrypt-hashed-password>

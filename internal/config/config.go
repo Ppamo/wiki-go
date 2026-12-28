@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"wiki-go/internal/crypto"
+	"wiki-go/internal/logger"
 	"wiki-go/internal/roles"
 
 	"gopkg.in/yaml.v3"
@@ -107,6 +108,7 @@ type Config struct {
 			InitialBanSeconds int  `yaml:"initial_ban_seconds"`
 			MaxBanSeconds     int  `yaml:"max_ban_seconds"`
 		} `yaml:"login_ban"`
+		Session SessionPolicy `yaml:"session"`
 	} `yaml:"security"`
 }
 
@@ -147,6 +149,7 @@ func LoadConfig(path string) (*Config, error) {
 	config.Security.LoginBan.WindowSeconds = 180
 	config.Security.LoginBan.InitialBanSeconds = 60
 	config.Security.LoginBan.MaxBanSeconds = 86400 // 24h
+	config.Security.Session = DefaultSessionPolicy()
 
 	// Read config file
 	data, err := os.ReadFile(path)
@@ -222,6 +225,9 @@ func LoadConfig(path string) (*Config, error) {
 				config.Security.LoginBan.WindowSeconds,
 				config.Security.LoginBan.InitialBanSeconds,
 				config.Security.LoginBan.MaxBanSeconds,
+				config.Security.Session.IdleHours,
+				config.Security.Session.PersistentIdleHours,
+				config.Security.Session.MaxHours,
 				usersStr.String(),
 				accessRulesStr.String(),
 			)
@@ -240,6 +246,11 @@ func LoadConfig(path string) (*Config, error) {
 	err = yaml.Unmarshal(data, config)
 	if err != nil {
 		return nil, err
+	}
+
+	if err := config.Security.Session.Validate(); err != nil {
+		logger.Warn("Invalid security.session in %s, using the defaults: %v", path, err)
+		config.Security.Session = DefaultSessionPolicy()
 	}
 
 	// Ensure the on-disk configuration includes every setting present in the current template.
@@ -311,6 +322,13 @@ security:
         initial_ban_seconds: %d
         # Maximum ban duration in seconds (24 hours)
         max_ban_seconds: %d
+    session:
+        # Hours without activity before a session expires
+        idle_hours: %d
+        # Same, for sessions started with "keep me logged in"
+        persistent_idle_hours: %d
+        # Maximum session age in hours since login, regardless of activity
+        max_hours: %d
 users:
 %s
 access_rules:
@@ -422,6 +440,9 @@ func SaveConfig(cfg *Config, w io.Writer) error {
 		cfg.Security.LoginBan.WindowSeconds,
 		cfg.Security.LoginBan.InitialBanSeconds,
 		cfg.Security.LoginBan.MaxBanSeconds,
+		cfg.Security.Session.IdleHours,
+		cfg.Security.Session.PersistentIdleHours,
+		cfg.Security.Session.MaxHours,
 		usersStr.String(),
 		accessRulesStr.String(),
 	)

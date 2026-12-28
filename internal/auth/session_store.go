@@ -82,6 +82,11 @@ func (s *SessionStore) LoadSessions() (map[string]Session, error) {
 		return sessions, nil
 	}
 
+	for token, session := range sessions {
+		session.inferKind()
+		sessions[token] = session
+	}
+
 	return sessions, nil
 }
 
