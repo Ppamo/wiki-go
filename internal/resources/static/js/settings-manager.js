@@ -468,6 +468,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     document.getElementById('loginBanWindow').value = sec.login_ban.window_seconds;
                     document.getElementById('loginBanInitial').value = sec.login_ban.initial_ban_seconds;
                     document.getElementById('loginBanMax').value = sec.login_ban.max_ban_seconds;
+                    document.getElementById('sessionIdleHours').value = sec.session.idle_hours;
+                    document.getElementById('sessionPersistentIdleHours').value = sec.session.persistent_idle_hours;
+                    document.getElementById('sessionMaxHours').value = sec.session.max_hours;
                 }
             } catch (e) {}
         } catch (error) {
@@ -921,7 +924,25 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Function to save security settings
     async function saveSecuritySettings() {
+        const session = {
+            idle_hours: parseInt(document.getElementById('sessionIdleHours').value, 10),
+            persistent_idle_hours: parseInt(document.getElementById('sessionPersistentIdleHours').value, 10),
+            max_hours: parseInt(document.getElementById('sessionMaxHours').value, 10)
+        };
+        const validSession = session.idle_hours >= 1 &&
+            session.persistent_idle_hours >= session.idle_hours &&
+            session.max_hours >= session.persistent_idle_hours &&
+            session.max_hours <= 8760;
+        if (!validSession) {
+            settingsErrorMessage.textContent = window.i18n
+                ? window.i18n.t('settings.session_invalid')
+                : 'Each session limit must be at least as long as the previous one, up to 8760 hours.';
+            settingsErrorMessage.style.display = 'block';
+            return;
+        }
+
         const payload = {
+            session,
             login_ban: {
                 enabled: document.getElementById('loginBanEnabled').checked,
                 max_failures: parseInt(document.getElementById('loginBanMaxFailures').value, 10) || 3,

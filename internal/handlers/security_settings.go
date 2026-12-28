@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"wiki-go/internal/auth"
 	"wiki-go/internal/config"
 	"wiki-go/internal/logger"
@@ -19,6 +18,21 @@ type SecuritySettings struct {
 		InitialBanSeconds int  `json:"initial_ban_seconds"`
 		MaxBanSeconds     int  `json:"max_ban_seconds"`
 	} `json:"login_ban"`
+	Session config.SessionPolicy `json:"session"`
+}
+
+// currentSecuritySettings returns the settings in use. Callers must hold
+// configWriteMu.
+func currentSecuritySettings() SecuritySettings {
+	var settings SecuritySettings
+	settings.PasswordStrength = cfg.Security.PasswordStrength
+	settings.LoginBan.Enabled = cfg.Security.LoginBan.Enabled
+	settings.LoginBan.MaxFailures = cfg.Security.LoginBan.MaxFailures
+	settings.LoginBan.WindowSeconds = cfg.Security.LoginBan.WindowSeconds
+	settings.LoginBan.InitialBanSeconds = cfg.Security.LoginBan.InitialBanSeconds
+	settings.LoginBan.MaxBanSeconds = cfg.Security.LoginBan.MaxBanSeconds
+	settings.Session = cfg.Security.Session.OrDefault()
+	return settings
 }
 
 // SecuritySettingsHandler handles GET (read) and POST (update) of security settings.
@@ -36,20 +50,24 @@ func SecuritySettingsHandler(w http.ResponseWriter, r *http.Request) {
 func handleGetSecurity(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	var resp SecuritySettings
-	resp.PasswordStrength = cfg.Security.PasswordStrength
-	resp.LoginBan.Enabled = cfg.Security.LoginBan.Enabled
-	resp.LoginBan.MaxFailures = cfg.Security.LoginBan.MaxFailures
-	resp.LoginBan.WindowSeconds = cfg.Security.LoginBan.WindowSeconds
-	resp.LoginBan.InitialBanSeconds = cfg.Security.LoginBan.InitialBanSeconds
-	resp.LoginBan.MaxBanSeconds = cfg.Security.LoginBan.MaxBanSeconds
-
-	json.NewEncoder(w).Encode(resp)
+	json.NewEncoder(w).Encode(currentSecuritySettings())
 }
 
 func handleUpdateSecurity(w http.ResponseWriter, r *http.Request) {
-	var req SecuritySettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// Read the body before locking so a slow client cannot block the wiki
+	var body json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+
+	// Decode over the current settings: fields missing from the request keep
+	// their value instead of being reset to zero.
+	req := currentSecuritySettings()
+	if err := json.Unmarshal(body, &req); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
@@ -60,33 +78,36 @@ func handleUpdateSecurity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	configWriteMu.Lock()
-	defer configWriteMu.Unlock()
-
-	// Update cfg in-memory
-	cfg.Security.PasswordStrength = req.PasswordStrength
-	cfg.Security.LoginBan.Enabled = req.LoginBan.Enabled
-	cfg.Security.LoginBan.MaxFailures = req.LoginBan.MaxFailures
-	cfg.Security.LoginBan.WindowSeconds = req.LoginBan.WindowSeconds
-	cfg.Security.LoginBan.InitialBanSeconds = req.LoginBan.InitialBanSeconds
-	cfg.Security.LoginBan.MaxBanSeconds = req.LoginBan.MaxBanSeconds
-
-	// Persist to disk
-	// Reuse SaveConfig with config.ConfigFilePath
-	f, err := os.Create(config.ConfigFilePath)
-	if err == nil {
-		_ = config.SaveConfig(cfg, f)
-		f.Close()
+	if err := req.Session.Validate(); err != nil {
+		http.Error(w, "Invalid values: "+err.Error(), http.StatusBadRequest)
+		return
 	}
+
+	updatedConfig := *cfg
+	updatedConfig.Security.PasswordStrength = req.PasswordStrength
+	updatedConfig.Security.LoginBan.Enabled = req.LoginBan.Enabled
+	updatedConfig.Security.LoginBan.MaxFailures = req.LoginBan.MaxFailures
+	updatedConfig.Security.LoginBan.WindowSeconds = req.LoginBan.WindowSeconds
+	updatedConfig.Security.LoginBan.InitialBanSeconds = req.LoginBan.InitialBanSeconds
+	updatedConfig.Security.LoginBan.MaxBanSeconds = req.LoginBan.MaxBanSeconds
+	updatedConfig.Security.Session = req.Session
+
+	if err := saveConfig(config.ConfigFilePath, &updatedConfig); err != nil {
+		logger.Error("Failed to save security settings: %v", err)
+		http.Error(w, "Failed to save configuration", http.StatusInternalServerError)
+		return
+	}
+
+	// Resolve the admin first: a shorter policy may end their own session
+	admin := ""
+	if session := auth.GetSession(r); session != nil {
+		admin = session.Username
+	}
+	publishConfig(updatedConfig)
 
 	// Reinitialise ban list with new policy
 	InitLoginBan(cfg)
 
-	session := auth.GetSession(r)
-	admin := ""
-	if session != nil {
-		admin = session.Username
-	}
 	logger.Info("Admin %s updated security settings", admin)
 
 	w.Header().Set("Content-Type", "application/json")

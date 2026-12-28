@@ -20,7 +20,9 @@ const PersonalTokenPrefix = "wgo_pat_"
 // tokens. Handlers publish a new snapshot after saving a configuration change.
 var tokenConfig atomic.Pointer[config.Config]
 
-// SetConfig registers the configuration used to resolve personal access tokens.
+// SetConfig registers the configuration used to resolve personal access tokens
+// and the session policy. Call it after InitSessionStore so that the policy
+// also reaches the stored sessions.
 func SetConfig(cfg *config.Config) {
 	if cfg == nil {
 		tokenConfig.Store(nil)
@@ -37,6 +39,9 @@ func SetConfig(cfg *config.Config) {
 		snapshot.Users[i].Tokens = append([]config.APIToken(nil), cfg.Users[i].Tokens...)
 	}
 	tokenConfig.Store(&snapshot)
+
+	// Shorter session durations also apply to the sessions already open
+	applySessionPolicy(snapshot.Security.Session.OrDefault())
 }
 
 // GeneratePersonalToken returns a new personal access token and the hash to

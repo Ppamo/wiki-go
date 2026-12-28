@@ -265,7 +265,9 @@ Wiki-Go implements secure session management with persistence capabilities.
 
 ### Session Lifecycle
 
-- **Expiration**: Standard sessions expire after 24 hours. "Keep me logged in" sessions persist for 30 days.
+- **Inactivity Limit**: Sessions expire after 24 hours without activity, or after 30 days when started with "Keep me logged in". Each authenticated request extends the session.
+- **Maximum Duration**: No session lasts more than 90 days from login, even if it is in use.
+- **Configuration**: The three limits are set in hours under `security.session` in `config.yaml` or in **Settings > Security**. They must satisfy `1 <= idle_hours <= persistent_idle_hours <= max_hours <= 8760`. Lowering a limit also applies to the sessions already open.
 - **Automatic Cleanup**: The system automatically purges expired sessions from both memory and disk to maintain hygiene and security.
 - **Account Changes**: Password changes, administrator password resets, role demotions, group-access changes, and account deletion revoke affected sessions.
 - **Password Change Experience**: A successful self-service password change clears the browser session and redirects the user to log in again after confirmation.

@@ -23,6 +23,9 @@ type Session struct {
 	CreatedAt    time.Time `json:"created_at"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	LastAccessed time.Time `json:"last_accessed"`
+	// Kind is sessionStandard or sessionPersistent. It is always stored: once
+	// a session has been renewed it cannot be told from the timestamps.
+	Kind string `json:"kind"`
 	// TokenName is set when the request was authenticated with a personal
 	// access token instead of a login session. Such sessions are never stored.
 	TokenName string `json:"token_name,omitempty"`
@@ -41,7 +44,7 @@ var (
 
 // IsExpired checks if the session has expired
 func (s *Session) IsExpired() bool {
-	return time.Now().After(s.ExpiresAt)
+	return timeNow().After(s.ExpiresAt)
 }
 
 // InitSessionStore initializes the session store and loads existing sessions
@@ -118,23 +121,29 @@ func CreateSession(w http.ResponseWriter, username string, role string, groups [
 		return err
 	}
 
-	// Set cookie expiration time based on keepLoggedIn flag
-	maxAge := 3600 * 24 // 24 hours by default
-	if keepLoggedIn {
-		maxAge = 3600 * 24 * 30 // 30 days for persistent login
+	policy := cfg.Security.Session.OrDefault()
+	now := timeNow()
+	session := Session{
+		Username:     username,
+		Role:         role,
+		Groups:       groups,
+		CreatedAt:    now,
+		LastAccessed: now,
+		Kind:         sessionStandard,
 	}
+	if keepLoggedIn {
+		session.Kind = sessionPersistent
+	}
+	session.ExpiresAt = session.deadline(now, policy)
+
+	// The cookies last as long as the session possibly can. Expiry by
+	// inactivity is decided by the server only, so they are never reissued.
+	maxAge := int(hours(policy.MaxHours) / time.Second)
 
 	hashedToken := hashToken(token)
 
 	mu.Lock()
-	sessions[hashedToken] = Session{
-		Username:     username,
-		Role:         role,
-		Groups:       groups,
-		CreatedAt:    time.Now(),
-		ExpiresAt:    time.Now().Add(time.Duration(maxAge) * time.Second),
-		LastAccessed: time.Now(),
-	}
+	sessions[hashedToken] = session
 	if sessionStore != nil {
 		if err := sessionStore.SaveSessions(sessions); err != nil {
 			logger.Error("Error saving sessions in CreateSession: %v", err)
@@ -203,7 +212,8 @@ func requestSessionToken(r *http.Request) string {
 }
 
 // lookupSession returns the stored session for a session token, removing it
-// when it has expired.
+// when it has expired. A successful lookup counts as an access and extends the
+// session, up to the maximum age of the configured policy.
 func lookupSession(token string) *Session {
 	mu.Lock()
 	defer mu.Unlock()
@@ -222,9 +232,13 @@ func lookupSession(token string) *Session {
 		return nil
 	}
 
-	// Update LastAccessed
-	session.LastAccessed = time.Now()
+	now := timeNow()
+	session.LastAccessed = now
+	renewed := session.renew(now, currentSessionPolicy())
 	sessions[hashedToken] = session
+	if renewed {
+		saveSessionsLocked("lookupSession")
+	}
 
 	return &session
 }

@@ -338,6 +338,11 @@ Content-Type: application/json
     "window_seconds": 180,
     "initial_ban_seconds": 60,
     "max_ban_seconds": 86400
+  },
+  "session": {
+    "idle_hours": 24,
+    "persistent_idle_hours": 720,
+    "max_hours": 2160
   }
 }
 
